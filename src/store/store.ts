@@ -152,17 +152,22 @@ interface SettingsState {
   changePassword: (role: 'admin' | 'staff', newPassword: string) => Promise<{ error: string | null }>
 }
 
+/** Loads the logo and scales it to 80px JPEG so PDFs embedding it stay within 5KB. */
 async function urlToBase64(url: string): Promise<string | null> {
   try {
     const res = await fetch(url)
     if (!res.ok) return null
-    const blob = await res.blob()
-    return await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onloadend = () => resolve(String(reader.result))
-      reader.onerror = reject
-      reader.readAsDataURL(blob)
-    })
+    const image = await createImageBitmap(await res.blob())
+    const scale = Math.min(1, 80 / Math.max(image.width, image.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(image.width * scale)
+    canvas.height = Math.round(image.height * scale)
+    const context = canvas.getContext('2d')
+    if (!context) return null
+    context.fillStyle = '#ffffff' // JPEG has no transparency
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+    return canvas.toDataURL('image/jpeg', 0.3)
   } catch {
     return null
   }

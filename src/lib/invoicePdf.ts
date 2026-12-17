@@ -3,6 +3,7 @@ import html2canvas from 'html2canvas'
 import { BRAND_ADDRESS, BRAND_EN, BRAND_PHONE_DISPLAY } from './brand'
 import { formatCurrency, formatQuantityDisplay, normalizeStructuredOrderItem, formatInvoiceNo } from './retail'
 import { getActiveLogo } from './activeLogo'
+import { MAX_PDF_BYTES, compactPdf, pdfBytes } from './compactPdf'
 import { useSettingsStore } from '../store/store'
 import { formatPhoneDisplay } from './phone'
 
@@ -44,14 +45,23 @@ const pdfText = (value: unknown) =>
     .replace(/\s{2,}/g, ' ')
     .trim()
 
-/** Creates a compact A4 invoice that can be attached as a file to WhatsApp. */
+/**
+ * Creates a compact A4 invoice that can be attached as a file to WhatsApp.
+ * Kept within 5KB: the logo is left out when a long bill would exceed that.
+ */
 export function createInvoicePdf(data: InvoicePdfData): Blob {
+  let pdf = renderInvoice(data, true)
+  if (pdf.length > MAX_PDF_BYTES) pdf = renderInvoice(data, false)
+  return new Blob([pdfBytes(pdf)], { type: 'application/pdf' })
+}
+
+function renderInvoice(data: InvoicePdfData, withLogo: boolean): string {
   const formattedNo = formatInvoiceNo(data.invoiceNo)
   const storeSettings = useSettingsStore.getState().settings
   const shopName = storeSettings?.name || BRAND_EN
   const shopAddress = storeSettings?.address || BRAND_ADDRESS
   const shopPhone = storeSettings?.phone || BRAND_PHONE_DISPLAY
-  const doc = new jsPDF({ unit: 'mm', format: 'a4' })
+  const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true })
   const pageWidth = 210
   const left = 16
   const right = 194
@@ -80,28 +90,23 @@ export function createInvoicePdf(data: InvoicePdfData): Blob {
   doc.line(left, y, right, y)
   y += 10
 
-  let logoRendered = false
-  const activeLogo = getActiveLogo()
+  let textX = left
+  const activeLogo = withLogo ? getActiveLogo() : null
   if (activeLogo) {
     try {
       doc.addImage(activeLogo.base64, activeLogo.format, left, y, 20, 20)
-      logoRendered = true
-    } catch { /* fall through to text logo */ }
-  }
-  if (!logoRendered) {
-    doc.setTextColor(primaryColor)
-    doc.setFontSize(16)
-    doc.text(shopName, left, y + 10)
+      textX = left + 24
+    } catch { /* shop name starts at the margin instead */ }
   }
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(13)
   doc.setTextColor(primaryColor)
-  doc.text(shopName, left + 24, y + 5)
+  doc.text(shopName, textX, y + 5)
   doc.setFontSize(8)
   doc.setTextColor(muted)
   doc.setFont('helvetica', 'normal')
-  doc.text(shopAddress, left + 24, y + 10, { maxWidth: 85 })
-  doc.text(`Phone: ${shopPhone}`, left + 24, y + 18)
+  doc.text(shopAddress, textX, y + 10, { maxWidth: 85 })
+  doc.text(`Phone: ${shopPhone}`, textX, y + 18)
   doc.text(`Date: ${new Date(data.date).toLocaleDateString('en-IN')}`, right, y + 2, { align: 'right' })
   // "Payment: Split (Card Rs.479.68 + Cash Rs.100)" wraps within the right column
   const paymentLines = doc.splitTextToSize(pdfText(`Payment: ${data.paymentMode || 'POS'}`), 62) as string[]
@@ -257,7 +262,7 @@ export function createInvoicePdf(data: InvoicePdfData): Blob {
     y + 8,
     { align: 'center' },
   )
-  return doc.output('blob')
+  return compactPdf(doc.output())
 }
 
 export function invoicePdfFile(data: InvoicePdfData): File {

@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf'
 import { BRAND_ADDRESS, BRAND_EN, BRAND_PHONE_DISPLAY } from './brand'
 import { getActiveLogo } from './activeLogo'
+import { compactPdf, pdfBytes } from './compactPdf'
 import { formatCurrency } from './retail'
 import type { AdvanceOrder } from '../services/advanceOrderService'
 import { useSettingsStore } from '../store/store'
@@ -29,7 +30,7 @@ const pdfMoney = (value: number): string => {
 
 export function advanceReceiptPdf(order: AdvanceOrder) {
   const shop = getShopInfo()
-  const doc = new jsPDF({ unit: 'mm', format: 'a4' })
+  const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true })
   const pageWidth = 210
   const left = 16
   const right = 194
@@ -161,7 +162,7 @@ export function advanceReceiptPdf(order: AdvanceOrder) {
   doc.setFontSize(8)
   doc.setTextColor(primaryColor)
   doc.text('ADVANCE PAYMENT ONLY — NOT A FINAL INVOICE', pageWidth / 2, y + 8, { align: 'center' })
-  return new File([doc.output('blob')], `Advance-Receipt-${order.deposit_id}.pdf`, { type: 'application/pdf' })
+  return new File([pdfBytes(compactPdf(doc.output()))], `Advance-Receipt-${order.deposit_id}.pdf`, { type: 'application/pdf' })
 }
 
 export function printAdvanceReceipt(order: AdvanceOrder) {
